@@ -1,19 +1,28 @@
-"""Task 5 - King Arthur's Round Table.
+"""Task 5 - King Arthur's Round Table (Dynamic Programming).
 
 seatKnights(n, friends) -> seating (list of knight indices around the table).
 
 Every knight is friends with at least half of the others, so by Dirac's theorem
 a valid circular seating (a Hamiltonian cycle of the friendship graph) exists.
 
-Small n (<= DP_LIMIT): Held-Karp dynamic programming over subsets.
+Held-Karp dynamic programming over subsets:
   reach[S] = bitmask of knights v in S such that some seating of exactly the
-  knights S, starting at knight 0, can end at v (every neighbour pair friends).
+  knights S, starting at knight 0, can end at v (every neighbouring pair friends).
   reach[S + {k}] gets k whenever some end of S is a friend of k.
   The answer exists if the full set has an end who is a friend of knight 0;
   the seating is then rebuilt backwards through the table.
-Large n: polynomial-time path extension + Posa rotation (constructive Dirac proof).
+
+LIMITATIONS
+  * Time O(n * 2^n) and memory O(2^n): the table has one entry per subset of knights.
+    It is practical only for small tables, so n is limited to MAX_N = 20
+    (about 1 second in my tests); larger n raises ValueError instead of running out of memory.
+  * The DP does not use the "at least half" promise; it would work for any
+    friendship graph, which is why it cannot scale.  (A polynomial-time method based
+    on that promise exists but is not dynamic programming, so it is not used here.)
+  * The input must be a symmetric n x n matrix with every knight having at least
+    n/2 friends; otherwise ValueError is raised.
 """
-DP_LIMIT = 16
+MAX_N = 20
 
 def _check(n, friends, seating):
     return (sorted(seating) == list(range(n)) and
@@ -55,49 +64,11 @@ def _dp(n, adj):
         S = S2
     return seat + order[::-1]
 
-def _posa(n, adj):
-    nbrs = [[j for j in range(n) if adj[i] >> j & 1] for i in range(n)]
-    path = [0]
-    inpath = {0}
-    cycle = False
-    while True:
-        # extend the path at either end while an outside friend exists
-        grew = True
-        while grew and len(path) < n:
-            grew = False
-            for v in nbrs[path[-1]]:
-                if v not in inpath:
-                    path.append(v); inpath.add(v); grew = True; break
-            else:
-                for v in nbrs[path[0]]:
-                    if v not in inpath:
-                        path.insert(0, v); inpath.add(v); grew = True; break
-        m = len(path)
-        # close the path into a cycle of the same vertices
-        a, b = path[0], path[-1]
-        if not (adj[a] >> b & 1):
-            for i in range(m - 1):
-                if adj[a] >> path[i + 1] & 1 and adj[b] >> path[i] & 1:
-                    path = path[:i + 1] + path[i + 1:][::-1]
-                    break
-            else:
-                return None
-        if m == n:
-            return path
-        # cycle on m < n knights: find an outside knight with a friend on the cycle
-        for i, u in enumerate(path):
-            out = next((v for v in nbrs[u] if v not in inpath), None)
-            if out is not None:
-                path = path[i:] + path[:i]      # cut the cycle just before u
-                path = [out] + path             # new path: out, u, ..., (cycle)
-                inpath.add(out)
-                break
-        else:
-            return None
-
 def seatKnights(n, friends):
     if n <= 2:
         raise ValueError("n must be > 2")
+    if n > MAX_N:
+        raise ValueError(f"n = {n} is too large for the subset DP (limit MAX_N = {MAX_N})")
     adj = [sum(1 << j for j in range(n) if j != i and friends[i][j]) for i in range(n)]
     for i in range(n):
         for j in range(i + 1, n):
@@ -105,7 +76,7 @@ def seatKnights(n, friends):
                 raise ValueError("friendship must be mutual")
         if 2 * bin(adj[i]).count("1") < n:
             raise ValueError("every knight must be friends with at least half of the knights")
-    seating = _dp(n, adj) if n <= DP_LIMIT else _posa(n, adj)
+    seating = _dp(n, adj)
     assert seating is not None and _check(n, friends, seating)
     return seating
 
